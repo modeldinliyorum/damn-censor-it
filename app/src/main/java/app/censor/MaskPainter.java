@@ -21,11 +21,45 @@ final class MaskPainter {
                 try(InputStream in=context.getAssets().open(FILES[index])) {
                     BitmapFactory.Options options=new BitmapFactory.Options();
                     options.inSampleSize=2;
-                    stamps[index]=BitmapFactory.decodeStream(in,null,options);
+                    Bitmap raw=BitmapFactory.decodeStream(in,null,options);
+                    if(raw!=null) stamps[index]=frameOnly(raw);
                 } catch(IOException ignored) { /* Keep the opaque base. */ }
             }
             return stamps[index];
         }
+    }
+
+    // Locate the solid neon rim, ignoring the black padding and diffuse outer glow.
+    private static Bitmap frameOnly(Bitmap raw) {
+        int l=0,t=0,r=raw.getWidth()-1,b=raw.getHeight()-1;
+        int x=r/2,y=b/2;
+        while(l<x && !rim(raw.getPixel(l,y))) l++;
+        while(r>x && !rim(raw.getPixel(r,y))) r--;
+        while(t<y && !rim(raw.getPixel(x,t))) t++;
+        while(b>y && !rim(raw.getPixel(x,b))) b--;
+        if(r-l<x || b-t<y) return raw;
+        return Bitmap.createBitmap(raw,l+1,t+1,r-l-1,b-t-1);
+    }
+
+    private static boolean rim(int pixel) {
+        return Math.max(Color.red(pixel),Math.max(Color.green(pixel),Color.blue(pixel)))>=175;
+    }
+
+    private void drawSticker(Canvas canvas,Bitmap sticker,RectF dst){
+        // Fit the lettering independently of the rim so tall/wide masks have no outer bars.
+        int w=sticker.getWidth(), h=sticker.getHeight();
+        int dx=Math.round(w*.055f),dy=Math.round(h*.06f);
+        float stroke=Math.min(dst.width(),dst.height())*.055f;
+        float l=dst.left,t=dst.top,r=dst.right,b=dst.bottom;
+        canvas.drawBitmap(sticker,new Rect(0,0,w,dy),new RectF(l,t,r,t+stroke),paint);
+        canvas.drawBitmap(sticker,new Rect(0,h-dy,w,h),new RectF(l,b-stroke,r,b),paint);
+        canvas.drawBitmap(sticker,new Rect(0,dy,dx,h-dy),new RectF(l,t+stroke*.8f,l+stroke,b-stroke*.8f),paint);
+        canvas.drawBitmap(sticker,new Rect(w-dx,dy,w,h-dy),new RectF(r-stroke,t+stroke*.8f,r,b-stroke*.8f),paint);
+        Rect word=new Rect(dx,h/4,w-dx,h*3/4);
+        float scale=Math.min((dst.width()-2*stroke)/word.width(),(dst.height()-2*stroke)/word.height());
+        float x=word.width()*scale*.5f, y=word.height()*scale*.5f;
+        canvas.drawBitmap(sticker,word,new RectF(dst.centerX()-x,dst.centerY()-y,
+                    dst.centerX()+x,dst.centerY()+y),paint);
     }
 
     void draw(Canvas canvas, Bitmap source, RectF destination, List<Mask> masks, int blur) {
@@ -44,10 +78,7 @@ final class MaskPainter {
                 canvas.drawRect(dst,paint);
                 Bitmap sticker=stamp(mask.style);
                 if(sticker==null) continue;
-                float scale=Math.min(dst.width()/sticker.getWidth(), dst.height()/sticker.getHeight());
-                float x=sticker.getWidth()*scale/2, y=sticker.getHeight()*scale/2;
-                canvas.drawBitmap(sticker,null,new RectF(dst.centerX()-x,dst.centerY()-y,
-                    dst.centerX()+x,dst.centerY()+y),paint);
+                drawSticker(canvas,sticker,dst);
             }
         }
     }

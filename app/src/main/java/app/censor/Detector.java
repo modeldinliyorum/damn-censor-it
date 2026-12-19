@@ -29,6 +29,7 @@ final class Detector implements AutoCloseable {
     private FaceDetector faces;
     private PoseLandmarker poses;
     private long timestamp;
+    private int scanTile;
 
     Detector(Context context, Settings settings) {
         this(context, settings, false);
@@ -95,22 +96,49 @@ final class Detector implements AutoCloseable {
             image.close();
         }
 
-        // Overlapping tiles improve recall for small faces in large group photos.
-        if (photo && faces != null && Math.max(whole.width(), whole.height()) >= 480) {
-            int w = Math.round(whole.width() * .61f), h = Math.round(whole.height() * .61f);
-            for (int x : new int[]{0, whole.width() - w}) {
-                for (int y : new int[]{0, whole.height() - h}) {
-                    Rect tile = new Rect(x, y, x + w, y + h);
-                    MPImage detail = frame(input, tile, 416);
-                    try {
-                        findFaces(detail, tile, whole, masks);
-                    } finally {
-                        detail.close();
-                    }
-                }
+        if (faces != null && Math.min(whole.width(), whole.height()) >= 64
+                && Math.max(whole.width(), whole.height()) >= 240) {
+            if (photo) {
+                // Two scales keep both medium faces and small faces in group shots.
+                scan(input, whole, masks, .61f, true);
+                if (Math.max(whole.width(), whole.height()) >= 640)
+                    scan(input, whole, masks, .40f, true);
+            } else if (!hasFace(masks)) {
+                // Spend at most one extra inference per live frame.
+                scan(input, whole, masks, .80f, false);
             }
         }
         return masks;
+    }
+
+    private boolean hasFace(List<Mask> masks) {
+        for (Mask mask : masks) if (mask.region <= 1) return true;
+        return false;
+    }
+
+    private void scan(Bitmap input, Rect whole, List<Mask> masks, float scale, boolean all) {
+        int width = whole.width(), height = whole.height();
+        // Cap the pass count without leaving gaps in unusually tall screenshots.
+        int side = Math.round(scale * Math.min(width, height));
+        int w = Math.max(side, (int) Math.ceil(width / 4.75f));
+        int h = Math.max(side, (int) Math.ceil(height / 4.75f));
+        int nx = 1 + (int) Math.ceil((width - w) / (.75f * w));
+        int ny = 1 + (int) Math.ceil((height - h) / (.75f * h));
+        int count = nx * ny;
+        int start = all ? 0 : scanTile % count;
+        for (int i = start; i < (all ? count : start + 1); i++) {
+            int x = (width - w) * (i % nx) / (nx - 1);
+            int y = (height - h) * (i / nx) / (ny - 1);
+            Rect crop = new Rect(x, y, x + w, y + h);
+            MPImage detail = frame(input, crop, 320);
+            try {
+                findFaces(detail, crop, whole, masks);
+            } finally {
+                detail.close();
+            }
+        }
+        // A successful live crop is revisited immediately. Advance only on misses.
+        if (!all && !hasFace(masks)) scanTile = (start + 1) % count;
     }
 
     private void findFaces(MPImage image, Rect crop, Rect whole, List<Mask> masks) {
@@ -204,14 +232,14 @@ final class Detector implements AutoCloseable {
             // These are anatomical candidates only. Pose landmarks have no sex label.
             if (lower) {
                 band(6, .54f, .83f, .085f);
-                band(9, .83f, 1.24f, .13f);
+                band(8, .83f, 1.24f, .13f);
             }
-            if (upper) band(on(7) ? 7 : 8, .06f, .47f, .08f);
+            if (upper) band(7, .06f, .47f, .08f);
 
             for (int s = 0; s < 2; s++) {
                 limb(3, 11+s, 13+s, .145f);
                 limb(3, 13+s, 15+s, .11f);
-                limb(on(4) ? 4 : 10, 23+s, 25+s, .185f);
+                limb(on(4) ? 4 : 9, 23+s, 25+s, .185f);
                 limb(4, 25+s, 27+s, .135f);
                 limb(5, 29+s, 31+s, .115f);
             }

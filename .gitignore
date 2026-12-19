@@ -14,3 +14,6 @@ app/src/main/assets/*.tflite
 /betagreen.png
 /loserred.png
 /shhhblue.png
+
+/dist/
+/app/src/androidTest/assets/portrait.jpg

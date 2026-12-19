@@ -19,6 +19,7 @@ public final class OverlayService extends AccessibilityService {
     private static volatile long lastScroll;
     private static volatile long lastWindow;
     private Layer layer;
+    private String foreground;
 
     public static boolean ready() { return connected != null; }
     static long windowChanged() { return lastWindow; }
@@ -33,9 +34,12 @@ public final class OverlayService extends AccessibilityService {
         if (!LiveService.running() || LiveService.paused()) return;
         if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             lastScroll = SystemClock.uptimeMillis();
-        } else if (!getPackageName().contentEquals(
-                event.getPackageName() == null ? "" : event.getPackageName())) {
-            lastWindow = SystemClock.uptimeMillis();
+        } else if(event.getPackageName()!=null) {
+            String app=event.getPackageName().toString();
+            if(!getPackageName().equals(app) && !app.equals(foreground)){
+                if(foreground!=null) lastWindow=SystemClock.uptimeMillis();
+                foreground=app;
+            }
         }
     }
 

@@ -15,11 +15,11 @@ import java.util.function.IntConsumer;
 public final class MainActivity extends Activity {
     static final int BG=0xff111315, INK=0xfff5f5ee, DIM=0xffafb2ad, LIME=0xffd7ff52, LINE=0xff303435;
     static final int PHOTO=20, SHARE=21, NOTIFY=22;
-    static final String[] MODES={"A   Akıcı","B   Korumacı","C   Hibrit"};
+    static final String[] MODES={"A   Smooth","B   Protective","C   Hybrid"};
     static final String[] EXPLAIN={
-        "Görüntü akmaya devam eder. Tespit edilen alanlar kapatılır.",
-        "Değişim algılandığında analiz boyunca ekran geçici olarak bulanıklaşır.",
-        "Kaydırmada ve büyük sahne değişimlerinde geçici bulanıklık kullanılır."};
+        "Masks follow detected regions without covering the rest of the screen.",
+        "Blur the screen while analyzing changes.",
+        "Blur during scrolling and major scene changes."};
     Settings cfg;
     MaskPainter painter;
     LinearLayout root, body, footer;
@@ -94,7 +94,7 @@ public final class MainActivity extends Activity {
         header.setPadding(0,dp(18),0,dp(14));
         root.addView(header);
         LinearLayout nav=group(true);
-        String[] titles={"Fotoğraf","Canlı","Ayarlar"};
+        String[] titles={"Photo","Live","Settings"};
         for(int i=0;i<3;i++){
             int index=i;
             TextView v=label(titles[i],16,DIM,true);
@@ -109,9 +109,9 @@ public final class MainActivity extends Activity {
         footer=group(false);pad(footer,0,10);root.addView(footer);
         setContentView(root);render();
         if(!cfg.prefs.getBoolean("intro",false)){
-            new AlertDialog.Builder(this).setTitle("Ne kapatılacak, sen seç")
-                .setMessage("Başlangıçta tüm bölgeler kapalı. Bir bölgeyi açıp yanındaki etiketten stilini seç. Fotoğrafta elle de alan çizebilirsin.\n\nGörüntüler telefonda işlenir. Ekran paylaşımı ve erişilebilirlik yalnızca canlı mod için istenir.")
-                .setPositiveButton("Başla",(d,i)->cfg.prefs.edit().putBoolean("intro",true).apply()).show();
+            new AlertDialog.Builder(this).setTitle("Choose what to cover")
+                .setMessage("Turn on the regions you want to hide. Pick a photo and the app will find and mask them automatically. Tap a style to change it.\n\nProcessing stays on your device. Only Live needs screen sharing and accessibility.")
+                .setPositiveButton("Get started",(d,i)->cfg.prefs.edit().putBoolean("intro",true).apply()).show();
         }
     }
     @Override protected void onSaveInstanceState(Bundle b){b.putInt("tab",tab);super.onSaveInstanceState(b);}
@@ -130,33 +130,34 @@ public final class MainActivity extends Activity {
             tabs[i].setSelected(i==tab);
         }
         body.removeAllViews();footer.removeAllViews();
-        if(wasLive && !wasPaused) note("Canlı sansür açık. Değişiklikler duraklatıp devam ettiğinde uygulanır.");
+        if(wasLive && !wasPaused) note("Live is running. Pause and resume to apply changes.");
         if(tab==2){options();return;}
+        if(tab==0) note("Choose regions once. Every photo you open is scanned and masked automatically.");
         if(tab==1) {
-            heading(wasLive?(wasPaused?"Duraklatıldı":"Yayında"):"Canlı sansür");
+            heading(wasLive?(wasPaused?"Paused":"Running"):"Live masking");
             modeRow();
-            note("İlk kareler görünebilir. Güvenli ekranlar desteklenmez.");
+            note("The first frames may be visible. Secure windows are unsupported.");
         }
         LinearLayout title=group(true);
-        fill(title,label("Bölgeler",23,INK,true));
+        fill(title,label("Regions",23,INK,true));
         count=label("",14,LIME,true);title.addView(count);
         pad(title,0,16);body.addView(title);
         line(body);
         for(int i=0;i<cfg.enabled.length;i++) region(i);
-        note("Bel ve göğüs maskeleri pozdan hesaplanır. Model cinsiyet ayırt etmez. İki göğüs stili birlikte seçilirse ilk stil kullanılır.");
+        note("Female waist, chest and hips use pose landmarks. These masks apply to everyone in view because the model does not classify gender.");
         gap(body,10);
-        if(tab==0)footer.addView(button("Fotoğraf seç",true,v->pick()));
-        else if(!wasLive) footer.addView(button("Canlı sansürü başlat",true,v->live()));
+        if(tab==0)footer.addView(button("Choose photo",true,v->pick()));
+        else if(!wasLive) footer.addView(button("Start live masking",true,v->live()));
         else {
             LinearLayout row=group(true);
-            fill(row,button(wasPaused?"Devam et":"Duraklat",true,v->LiveService.toggle(this)));
+            fill(row,button(wasPaused?"Resume":"Pause",true,v->LiveService.toggle(this)));
             row.addView(new Space(this),dp(10),1);
-            fill(row,button("Durdur",false,v->LiveService.stop(this)));footer.addView(row);
+            fill(row,button("Stop",false,v->LiveService.stop(this)));footer.addView(row);
         }
         updateCount();
     }
     private void updateCount(){
-        count.setText(cfg.count()+" / 11 seçili");
+        count.setText(cfg.count()+" / "+cfg.enabled.length+" selected");
         if(tab==1 && !wasLive) {
             View v=footer.getChildAt(0);v.setAlpha(cfg.count()==0?.5f:1f);
         }
@@ -168,7 +169,7 @@ public final class MainActivity extends Activity {
         box.setMinHeight(dp(59));box.setPadding(dp(8),0,0,0);fill(row,box);
         TextView style=label(Settings.STYLES[cfg.styles[i]]+"  ›",14,cfg.enabled[i]?LIME:DIM,true);
         style.setMinHeight(dp(48));style.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        style.setContentDescription(Settings.REGIONS[i]+" stili, "+Settings.STYLES[cfg.styles[i]]);
+        style.setContentDescription(Settings.REGIONS[i]+" style, "+Settings.STYLES[cfg.styles[i]]);
         clickable(style,v->styles(i),0,8);pad(style,8,0);row.addView(style);
         box.setOnCheckedChangeListener((b,on)->{
             cfg.enabled[i]=on;cfg.save();style.setTextColor(on?LIME:DIM);updateCount();
@@ -177,7 +178,7 @@ public final class MainActivity extends Activity {
     }
     private void styles(int i){
         LinearLayout list=group(false);pad(list,16,10);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(i<0?"Tüm bölgelerin stili":Settings.REGIONS[i]).setView(list).create();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(i<0?"Style for all regions":Settings.REGIONS[i]).setView(list).create();
         for(int k=0;k<4;k++){
             int index=k;
             LinearLayout row=group(true);pad(row,4,6);
@@ -202,26 +203,26 @@ public final class MainActivity extends Activity {
     }
     private void modeRow(){
         TextView name=button(MODES[cfg.mode]+"   ▾",false,v->{
-            new AlertDialog.Builder(this).setTitle("Canlı mod davranışı")
+            new AlertDialog.Builder(this).setTitle("Live behavior")
                 .setSingleChoiceItems(MODES,cfg.mode,(d,i)->{cfg.mode=i;cfg.save();d.dismiss();render();}).show();
         });
         gap(body,6);body.addView(name);note(EXPLAIN[cfg.mode]);
     }
     private void options(){
-        heading("Maske");
-        gap(body,8);body.addView(button("Tüm bölgelere stil seç",false,v->styles(-1)));
-        slider("Bulanıklık",1,30,cfg.blur,"",x->cfg.blur=x);
-        slider("Kenar payı",0,30,cfg.margin,"%",x->cfg.margin=x);
-        heading("Algılama");
-        slider("Güven eşiği",30,85,cfg.confidence,"%",x->cfg.confidence=x);
-        note("Eşiği azaltmak daha fazla bölge yakalayabilir ve yanlış tespitleri artırabilir.");
-        heading("Canlı mod");modeRow();
-        heading("Gizlilik");
-        note("Görüntüler cihazda işlenir. Canlı mod ekranı kaydetmez. Yalnızca fotoğraf düzenleyicisinden kaydettiğin kopyalar galeriye eklenir.");
+        heading("Masks");
+        gap(body,8);body.addView(button("Set style for all regions",false,v->styles(-1)));
+        slider("Blur strength",1,30,cfg.blur,"",x->cfg.blur=x);
+        slider("Extra coverage",0,30,cfg.margin,"%",x->cfg.margin=x);
+        heading("Detection");
+        slider("Confidence threshold",30,85,cfg.confidence,"%",x->cfg.confidence=x);
+        note("A lower threshold may catch more regions but can also cause false detections.");
+        heading("Live mode");modeRow();
+        heading("Privacy");
+        note("Images stay on your device. Live does not save screen recordings. Only copies you save from the editor appear in your gallery.");
         note("Damn, CENSOR IT!   /   "+getVersion()+"   ·   GPLv3");
-        body.addView(button("Kaynak kodu ve lisanslar",false,v->{
+        body.addView(button("Source code and licenses",false,v->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/modeldinliyorum/damn-censor-it")));}
-            catch(ActivityNotFoundException e){toast("Tarayıcı bulunamadı.");}
+            catch(ActivityNotFoundException e){toast("No browser found.");}
         }));
         gap(body,24);
     }
@@ -246,19 +247,26 @@ public final class MainActivity extends Activity {
     }
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     void pick(){
+        if(cfg.count()==0){
+            new AlertDialog.Builder(this).setTitle("Choose a region first")
+                .setMessage("Enable the regions you want to hide. The app will find them in your photo automatically.")
+                .setPositiveButton("Choose regions",(d,i)->scroll.smoothScrollTo(0,0))
+                .show();
+            return;
+        }
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
         if(Build.VERSION.SDK_INT>=33)i=new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*");
         try{startActivityForResult(i,PHOTO);}
         catch(ActivityNotFoundException ex){startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"),PHOTO);}
     }
     void live(){
-        if(cfg.count()==0){toast("Önce en az bir bölge seç.");return;}
+        if(cfg.count()==0){toast("Select at least one region first.");return;}
         if(!OverlayService.ready()){
-            new AlertDialog.Builder(this).setTitle("Erişilebilirlik izni")
-                .setMessage("Damn, CENSOR IT! diğer uygulamaların üzerine maske çizmek ve kaydırma ile pencere değişimlerini algılamak için erişilebilirlik hizmetini kullanır. Ekran görüntüleri cihazda işlenir, kaydedilmez veya gönderilmez.\n\nAyarlar içinde Damn, CENSOR IT! hizmetini etkinleştirip geri dön.")
-                .setNegativeButton("Vazgeç",null).setPositiveButton("Kabul et ve ayarları aç",(d,i)->{
+            new AlertDialog.Builder(this).setTitle("Accessibility access")
+                .setMessage("Damn, CENSOR IT! uses accessibility to draw masks over other apps and detect scrolling and window changes. Screen images are processed on this device and are never stored or sent.\n\nEnable Damn, CENSOR IT! in Accessibility, then return here.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Accept and open settings",(d,i)->{
                     try{awaitingAccessibility=true;startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));}
-                    catch(ActivityNotFoundException ex){awaitingAccessibility=false;toast("Erişilebilirlik ayarlarını aç.");}
+                    catch(ActivityNotFoundException ex){awaitingAccessibility=false;toast("Open Accessibility settings.");}
                 }).show();
         }else requestShare();
     }
@@ -278,7 +286,7 @@ public final class MainActivity extends Activity {
         try{
             Intent i=Build.VERSION.SDK_INT>=34?m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()):m.createScreenCaptureIntent();
             startActivityForResult(i,SHARE);
-        }catch(RuntimeException e){toast("Bu cihazda ekran paylaşımı açılamadı.");}
+        }catch(RuntimeException e){toast("Screen sharing is unavailable on this device.");}
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
@@ -287,7 +295,7 @@ public final class MainActivity extends Activity {
             startActivity(new Intent(this,EditorActivity.class).setData(data.getData()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
         if(code==SHARE && OverlayService.ready() && cfg.count()>0){
             try{LiveService.start(this,result,data);}
-            catch(RuntimeException ex){toast("Canlı sansür başlatılamadı.");}
+            catch(RuntimeException ex){toast("Could not start live masking.");}
         }
     }
 }

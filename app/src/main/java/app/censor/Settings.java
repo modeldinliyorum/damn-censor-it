@@ -4,15 +4,16 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 final class Settings {
-    static final String[] REGIONS = {"Yüz","Baş","Gövde","Kollar","Bacaklar","Ayaklar",
-        "Bel · kadın","Göğüs · kadın","Göğüs · erkek","Kalça","Üst bacaklar"};
-    static final String[] STYLES = {"BETA","LOSER","SHHH","Bulanık"};
+    static final String[] REGIONS = {"Face","Head","Torso","Arms","Legs","Feet",
+        "Female waist","Female chest","Female hips","Thighs"};
+    static final String[] STYLES = {"BETA","LOSER","SHHH","Blur"};
     final boolean[] enabled = new boolean[REGIONS.length];
     final int[] styles = new int[REGIONS.length];
     final SharedPreferences prefs;
     int mode, blur, margin, confidence;
     Settings(Context context) {
         prefs = context.getSharedPreferences("prefs",0);
+        migrateRegions(prefs);
         mode = prefs.getInt("mode",0);
         blur = prefs.getInt("blur",15);
         margin = prefs.getInt("margin",8);
@@ -22,6 +23,18 @@ final class Settings {
             styles[i] = prefs.getInt("style"+i,3);
         }
     }
+    // Apply as one transaction before any editor or live session reads its selections.
+    private static synchronized void migrateRegions(SharedPreferences p) {
+        if (p.getInt("regionVersion", 1) >= 2) return;
+        p.edit()
+            .putBoolean("enabled8", p.getBoolean("enabled9", false))
+            .putInt("style8", p.getInt("style9", 3))
+            .putBoolean("enabled9", p.getBoolean("enabled10", false))
+            .putInt("style9", p.getInt("style10", 3))
+            .remove("enabled10").remove("style10")
+            .putInt("regionVersion", 2).apply();
+    }
+
     int count() {
         int n=0;
         for(boolean value:enabled) if(value) n++;

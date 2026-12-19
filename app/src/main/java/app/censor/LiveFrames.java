@@ -19,7 +19,14 @@ final class LiveFrames {
     private Bitmap overlay, guard;
     private ByteBuffer packed;
     private List<Mask> masks = java.util.Collections.emptyList();
+    private final int[] pixels;
+    private final MaskTracker tracker;
     private long window;
+    private int scans;
+    boolean needsReview(){ return tracker.needsReview() || (masks.isEmpty() && scans<8 &&
+        (settings.enabled[0] || settings.enabled[1])); }
+
+    private long lastChange;
     private boolean initialized;
 
     LiveFrames(Context context, Settings settings, Detector detector, int w, int h) {
@@ -28,6 +35,8 @@ final class LiveFrames {
         this.painter = new MaskPainter(context);
         this.w = w;
         this.h = h;
+        tracker = new MaskTracker(w,h);
+        pixels = new int[w*h];
         bounds = new RectF(0, 0, w, h);
         input = blank();
         previous = blank();
@@ -35,6 +44,11 @@ final class LiveFrames {
         previousCanvas = new Canvas(previous);
     }
     private Bitmap blank() { return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); }
+
+    void acceptFrame(Bitmap frame,Consumer<Bitmap> publish) throws Exception {
+        inputCanvas.drawBitmap(frame,null,bounds,null);
+        process(publish);
+    }
 
     void read(Image image) {
         Image.Plane plane = image.getPlanes()[0];
@@ -68,11 +82,16 @@ final class LiveFrames {
         if (!first && overlay != null) {
             for (Mask mask : masks) restoreOcclusion(mask.rect);
         }
+        input.getPixels(pixels,0,w,0,0,w,h);
         float delta = first ? 1f : difference(previous);
-        if (delta == 0f) return;
-        boolean cover = settings.mode == 1 && delta > .008f ||
-                settings.mode == 2 && (delta > .24f || OverlayService.scrolling());
+        if(delta==0 && !needsReview()) return;
+        if(delta>0) scans=0;
+        scans++;
+        long now=android.os.SystemClock.uptimeMillis();
+        boolean cover = delta>0 && (first || now-lastChange>150) && (settings.mode == 1 && delta > .008f ||
+                settings.mode == 2 && (delta > .24f || OverlayService.scrolling()));
         if (cover) {
+            lastChange=now;
             guard = blank();
             painter.blur(new Canvas(guard), input, bounds, Math.max(20, settings.blur));
             publish.accept(guard);
@@ -80,7 +99,9 @@ final class LiveFrames {
         window = nextWindow;
         initialized = true;
         previousCanvas.drawBitmap(input, 0, 0, null);
-        masks = detector.detect(input);
+        List<Mask> detected=detector.detect(input);
+        masks=tracker.update(detected,pixels,now,first,!first && delta>.65f);
+        if(masks.isEmpty() && !cover && overlay==null) return;
         if (!masks.isEmpty()) {
             overlay = blank();
             painter.draw(new Canvas(overlay), input, bounds, masks, settings.blur);
@@ -113,7 +134,7 @@ final class LiveFrames {
                 }
             }
         }
-        if (inside > 0 && matches > inside * .67f && changed <= outside * .22f) {
+        if (inside > 0 && matches > inside * .67f && changed <= outside * .06f) {
             inputCanvas.drawBitmap(previous, rect, rect, null);
         }
     }

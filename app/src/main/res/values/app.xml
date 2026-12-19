@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Damn, CENSOR IT!</string>
-    <string name="accessibility_description">Canlı sansür sırasında seçtiğiniz alanların üstüne maske çizer. Kaydırma ve pencere değişimlerini algılar. Sizin yerinize işlem yapmaz. Görüntüler cihazda işlenir.</string>
+    <string name="accessibility_description">Draw masks over other apps and detect scrolling and window changes in Live mode. Images are processed on this device. No actions are performed on your behalf.</string>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#D7FF52</item>

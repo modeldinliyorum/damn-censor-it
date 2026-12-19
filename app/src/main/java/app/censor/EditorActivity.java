@@ -30,6 +30,9 @@ public final class EditorActivity extends Activity {
     private List<Mask> masks = new ArrayList<>();
     private int selected = -1, style;
     private boolean busy = true, drawing, dirty;
+    private boolean editing, detectionFailed, retried;
+    private TextView edit, retry;
+    private LinearLayout tools, styles;
     private Settings settings;
     private Uri input;
     private MaskPainter painter;
@@ -44,6 +47,14 @@ public final class EditorActivity extends Activity {
         input = getIntent().getData();
         if (input == null) { finish(); return; }
         settings = new Settings(this);
+        if (settings.count() == 0) {
+            toast("Select a region before choosing a photo.");
+            finish();
+            return;
+        }
+        for (int i=0; i<settings.enabled.length; i++) {
+            if (settings.enabled[i]) { style = settings.styles[i]; break; }
+        }
         painter = new MaskPainter(this);
         if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         LinearLayout page = row();
@@ -58,11 +69,11 @@ public final class EditorActivity extends Activity {
         }
         LinearLayout top = row();
         top.setPadding(dp(10), dp(5), dp(10), dp(5));
-        top.addView(button("Geri", v -> onBackPressed()));
-        TextView title = label("Fotoğraf", 17, WHITE);
+        top.addView(button("Back", v -> onBackPressed()));
+        TextView title = label("Photo", 17, WHITE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(title, weight());
-        save = button("Kopya kaydet", v -> export());
+        save = button("Save copy", v -> export());
         tint(save, true);
         top.addView(save);
         page.addView(top);
@@ -73,42 +84,60 @@ public final class EditorActivity extends Activity {
         progress = new ProgressBar(this);
         frame.addView(progress, new FrameLayout.LayoutParams(dp(40),dp(40),Gravity.CENTER));
         page.addView(frame, new LinearLayout.LayoutParams(-1, 0, 1));
-        message = label("Fotoğraf hazırlanıyor…", 13, MUTED);
+        message = label("Opening photo…", 13, MUTED);
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         message.setPadding(dp(8),dp(6),dp(8),dp(6));
         page.addView(message);
-        LinearLayout tools = row();
-        add = button("＋ Çiz", v -> {
+        LinearLayout actions = row();
+        edit = button("Edit masks", v -> {
+            editing = !editing;
+            selected = -1;
+            drawing = false;
+            refresh();
+        });
+        retry = button("Retry scan", v -> {
+            if (busy || !masks.isEmpty()) return;
+            busy = true;
+            retried = true;
+            message.setText("Scanning with higher sensitivity…");
+            refresh();
+            worker.execute(() -> load(null));
+        });
+        actions.addView(retry,weight());
+        actions.addView(edit,weight());
+        page.addView(actions);
+        tools = row();
+        add = button("＋ Draw", v -> {
             drawing = !drawing;
             if (drawing) selected = -1;
             refresh();
         });
-        next = button("Maske", v -> {
+        next = button("Mask", v -> {
             selected = (selected + 1) % masks.size();
             drawing = false;
             refresh();
         });
-        next.setContentDescription("Sonraki maskeyi seç");
-        undo = button("Geri al", v -> {
+        next.setContentDescription("Select next mask");
+        undo = button("Undo", v -> {
             masks = history.pop();
             selected = masks.size() - 1;
-            drawing = masks.isEmpty();
+            drawing = false;
             dirty = true;
             refresh();
         });
-        remove = button("Sil", v -> {
+        remove = button("Delete", v -> {
             remember(copy());
             masks.remove(selected);
             selected = Math.min(selected, masks.size()-1);
-            drawing = masks.isEmpty();
+            drawing = false;
             refresh();
         });
         for (TextView t : new TextView[]{add, next, undo, remove}) tools.addView(t,weight());
         page.addView(tools);
-        LinearLayout styles = row();
+        styles = row();
         styles.setPadding(dp(6),dp(2),dp(6),dp(8));
         choices = new TextView[4];
-        String[] names = {"BETA","LOSER","SHHH","Bulanık"};
+        String[] names = {"BETA","LOSER","SHHH","Blur"};
         for (int i = 0; i < 4; i++) {
             int index = i;
             choices[i] = button(names[i], v -> {
@@ -173,6 +202,13 @@ public final class EditorActivity extends Activity {
     private void refresh() {
         if (selected >= 0) style = masks.get(selected).style;
         enable(save,!masks.isEmpty());
+        tools.setVisibility(editing ? View.VISIBLE : View.GONE);
+        styles.setVisibility(editing ? View.VISIBLE : View.GONE);
+        edit.setText(editing ? "Done" : "Edit masks");
+        enable(edit,true);
+        retry.setVisibility(!busy && !editing && masks.isEmpty() && (!retried || detectionFailed)
+                ? View.VISIBLE : View.GONE);
+        tint(retry,true);
         enable(undo,!history.isEmpty());
         enable(remove,selected >= 0);
         enable(next,!masks.isEmpty());
@@ -185,9 +221,17 @@ public final class EditorActivity extends Activity {
         }
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
         if (!busy) {
-            if (drawing) message.setText("Maske eklemek için fotoğrafın üzerinde sürükle.");
-            else if (selected < 0) message.setText("Bir maskeye dokun veya Çiz ile yeni bir alan ekle.");
-            else message.setText("Taşımak için sürükle. Boyutu köşelerden değiştir.");
+            if (!editing) {
+                if (!masks.isEmpty()) message.setText(masks.size() +
+                        (masks.size()==1 ? " mask applied." : " masks applied.") + " Review before saving.");
+                else if (detectionFailed) message.setText("Scan failed. Retry or edit masks manually.");
+                else if (retried) message.setText("No matches at higher sensitivity. Edit masks or try another photo.");
+                else if (dirty) message.setText("All masks removed. Retry or edit masks.");
+                else message.setText("No selected regions found. Retry with higher sensitivity.");
+            } else if (drawing) message.setText("Draw mode · Drag across the photo to add a mask.");
+            else if (masks.isEmpty()) message.setText("Tap Draw to add a mask.");
+            else if (selected < 0) message.setText("Select a mask or tap Draw to add one.");
+            else message.setText("Drag to move. Drag a corner to resize.");
         }
         stage.invalidate();
     }
@@ -214,6 +258,8 @@ public final class EditorActivity extends Activity {
         }
         state.putFloatArray("areas",values);
         state.putBoolean("dirty",dirty);
+        state.putBoolean("retried",retried);
+        state.putBoolean("failed",detectionFailed);
     }
     // ImageDecoder applies EXIF orientation before displaying or exporting.
     private Bitmap decode(boolean full, boolean[] reduced) throws IOException {
@@ -234,10 +280,10 @@ public final class EditorActivity extends Activity {
     }
     private void load(Bundle state) {
         try {
-            Bitmap image = decode(false,new boolean[1]);
+            Bitmap image = photo == null ? decode(false,new boolean[1]) : photo;
             List<Mask> result = new ArrayList<>();
             float[] values = state == null ? null : state.getFloatArray("areas");
-            boolean failed = false;
+            boolean failed = state != null && state.getBoolean("failed");
             if (values != null) {
                 for (int k=0;k<values.length;k+=6) result.add(new Mask((int)values[k],
                         new RectF(values[k+2],values[k+3],values[k+4],values[k+5]),(int)values[k+1]));
@@ -245,9 +291,15 @@ public final class EditorActivity extends Activity {
                 boolean detect = false;
                 for (boolean enabled : settings.enabled) detect |= enabled;
                 if (detect) {
-                    runOnUiThread(() -> message.setText("Seçili bölgeler aranıyor…"));
+                    Settings scan = new Settings(this);
+                    System.arraycopy(settings.enabled,0,scan.enabled,0,settings.enabled.length);
+                    System.arraycopy(settings.styles,0,scan.styles,0,settings.styles.length);
+                    scan.margin = settings.margin;
+                    scan.confidence = retried ? Math.max(1,Math.min(30,settings.confidence*2/3))
+                            : settings.confidence;
+                    if (!retried) runOnUiThread(() -> message.setText("Scanning selected regions…"));
                     try {
-                        Detector detector = new Detector(this,settings,true);
+                        Detector detector = new Detector(this,scan,true);
                         try { result.addAll(detector.detect(image)); }
                         finally { detector.close(); }
                     } catch (Exception | LinkageError | OutOfMemoryError e) { failed = true; }
@@ -259,14 +311,16 @@ public final class EditorActivity extends Activity {
                 photo = image;
                 masks = result;
                 dirty = state != null && state.getBoolean("dirty");
-                drawing = masks.isEmpty();
-                selected = masks.size()-1;
+                if (state != null) retried = state.getBoolean("retried");
+                detectionFailed = warn;
+                editing = drawing = false;
+                selected = -1;
                 busy = false;
                 refresh();
-                if (warn) toast("Otomatik tespit yapılamadı. Maskeleri elle çizebilirsin.");
+                if (warn) toast("Automatic detection failed. Retry or use Edit masks.");
             });
         } catch (Exception | OutOfMemoryError e) {
-            runOnUiThread(() -> { toast("Görsel açılamadı. Başka bir fotoğraf seç."); finish(); });
+            runOnUiThread(() -> { toast("Unable to open this photo. Try another image."); finish(); });
         }
     }
 
@@ -275,7 +329,7 @@ public final class EditorActivity extends Activity {
         busy = true;
         selected = -1;
         refresh();
-        message.setText("Kopya kaydediliyor…");
+        message.setText("Saving a copy…");
         List<Mask> snapshot = copy();
         worker.execute(() -> {
             Bitmap output = null;
@@ -288,10 +342,10 @@ public final class EditorActivity extends Activity {
                         new RectF(0,0,output.getWidth(),output.getHeight()),snapshot,settings.blur);
                 writeCopy(output);
                 success = true;
-                status = "Resimler / CENSOR IT klasörüne kaydedildi." +
-                        (reduced[0] ? " Bellek sınırı nedeniyle boyut küçültüldü." : "");
+                status = "Saved to Pictures / CENSOR IT." +
+                        (reduced[0] ? " Resized to fit available memory." : "");
             } catch (Exception | OutOfMemoryError e) {
-                status = "Kaydedilemedi. Depolama alanını kontrol et.";
+                status = "Could not save. Check available storage.";
             } finally {
                 if (output != null) output.recycle();
             }
@@ -330,12 +384,13 @@ public final class EditorActivity extends Activity {
     }
     private void toast(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }
     @Override public void onBackPressed() {
-        if (photo != null && busy) { toast("Kaydın bitmesini bekle."); return; }
+        if (photo != null && busy) { toast("Please wait for processing to finish."); return; }
+        if (editing) { editing = drawing = false; selected = -1; refresh(); return; }
         if (!dirty) { finish(); return; }
-        new AlertDialog.Builder(this).setTitle("Değişiklikler silinsin mi?")
-                .setMessage("Kaydedilmeyen düzenlemeler kaybolacak.")
-                .setNegativeButton("Devam et",null)
-                .setPositiveButton("Çık",(d,which) -> finish()).show();
+        new AlertDialog.Builder(this).setTitle("Discard changes?")
+                .setMessage("You’ll lose any unsaved edits.")
+                .setNegativeButton("Keep editing",null)
+                .setPositiveButton("Discard",(d,which) -> finish()).show();
     }
     @Override public void onDestroy() {
         worker.shutdown();
@@ -351,7 +406,7 @@ public final class EditorActivity extends Activity {
         private boolean creating;
         Stage() {
             super(EditorActivity.this);
-            setContentDescription("Fotoğraf ve düzenlenebilir maskeler");
+            setContentDescription("Photo preview and masks");
             setClickable(true);
         }
         private RectF screen(RectF unit) {
@@ -398,7 +453,7 @@ public final class EditorActivity extends Activity {
             return hit;
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
-            if (busy || area.isEmpty()) return false;
+            if (busy || !editing || area.isEmpty()) return false;
             float px = e.getX(), py = e.getY();
             float u = clamp((px-area.left)/area.width(),0,1);
             float v = clamp((py-area.top)/area.height(),0,1);

@@ -75,7 +75,7 @@ public final class LiveService extends Service {
             try {
                 NotificationManager notifications = getSystemService(NotificationManager.class);
                 notifications.createNotificationChannel(new NotificationChannel(
-                        CHANNEL, "Canlı sansür", NotificationManager.IMPORTANCE_LOW));
+                        CHANNEL, "Live masking", NotificationManager.IMPORTANCE_LOW));
                 startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
                 if (!OverlayService.ready()) throw new IllegalStateException();
                 Intent data = intent.getParcelableExtra("data");
@@ -92,7 +92,7 @@ public final class LiveService extends Service {
                 current = this;
                 reconfigure();
             } catch (RuntimeException ex) {
-                fail("Ekran paylaşımı başlatılamadı. İzinleri kontrol et.");
+                fail("Screen sharing could not start. Check permissions.");
             }
         }
         return START_NOT_STICKY;
@@ -105,10 +105,10 @@ public final class LiveService extends Service {
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("Damn, CENSOR IT!")
-                .setContentText(suspended ? "Canlı sansür duraklatıldı" : "Canlı sansür etkin")
+                .setContentText(suspended ? "Live masking paused" : "Live masking active")
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-                .addAction(action(TOGGLE, suspended ? "Devam et" : "Duraklat"))
-                .addAction(action(STOP, "Durdur")).build();
+                .addAction(action(TOGGLE, suspended ? "Resume" : "Pause"))
+                .addAction(action(STOP, "Stop")).build();
     }
     private Notification.Action action(String action, String label) {
         PendingIntent intent = PendingIntent.getService(this, 0,
@@ -159,7 +159,7 @@ public final class LiveService extends Service {
                 reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
                 reader.setOnImageAvailableListener(r -> capture(r, token), worker);
                 if (display == null) {
-                    display = projection.createVirtualDisplay("Canlı sansür", w, h, metrics.densityDpi,
+                    display = projection.createVirtualDisplay("Live masking", w, h, metrics.densityDpi,
                             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, worker);
                     if (display == null) throw new IllegalStateException();
                 } else {
@@ -180,25 +180,42 @@ public final class LiveService extends Service {
                 if (image == null) return;
                 frames.read(image);
             }
-            frames.process(bitmap -> publish(bitmap, token));
+            processLatest(token);
         } catch (Exception | LinkageError ex) {
             error(token);
+        }
+    }
+
+    private int reviewGeneration;
+    private final Runnable review = () -> {
+        if (frames == null || suspended || reviewGeneration != generation) return;
+        try { processLatest(reviewGeneration); }
+        catch (Exception | LinkageError e) { error(reviewGeneration); }
+    };
+
+    private void processLatest(int token) throws Exception {
+        worker.removeCallbacks(review);
+        frames.process(bitmap -> publish(bitmap, token));
+        if(token==generation && frames.needsReview()){
+            reviewGeneration=token;
+            worker.postDelayed(review,110);
         }
     }
 
     private void publish(Bitmap bitmap, int token) {
         main.post(() -> {
             if (token != generation || current != this) return;
-            if (!OverlayService.show(bitmap, width, height)) fail("Erişilebilirlik katmanı kullanılamıyor.");
+            if (!OverlayService.show(bitmap, width, height)) fail("Accessibility overlay unavailable.");
         });
     }
     private void error(int token) {
         main.post(() -> {
-            if (token == generation) fail("Canlı analiz durdu. Ekran paylaşımını yeniden başlat.");
+            if (token == generation) fail("Analysis stopped. Restart screen sharing.");
         });
     }
 
     private void detach() {
+        worker.removeCallbacks(review);
         if (display != null) {
             try { display.setSurface(null); } catch (RuntimeException stopped) { /* revoked */ }
         }

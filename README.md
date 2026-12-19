@@ -1,40 +1,34 @@
-# Damn, CENSOR IT!
+# Damn, CENSOR IT! 0.2
 
-Android 10+ için çevrimdışı fotoğraf düzenleyici ve canlı ekran maskesi. Türkçe arayüz, reklam veya hesap gerektirmez. Deneysel sürüm.
+Offline photo and screen masking for Android 10+. English interface. No account, network permission or cloud processing.
 
-## Kurulum
+## Install
 
-[GitHub Actions](https://github.com/modeldinliyorum/damn-censor-it/actions/workflows/android.yml) sayfasında en son başarılı çalışmayı aç. GitHub hesabınla giriş yaparak **Damn-Censor-It-debug** arşivini indir. ZIP içinden **Damn-Censor-It.apk** dosyasını çıkarıp kur. APK test anahtarıyla imzalanır. Farklı çalışmalarda anahtar değişebilir. İmza çakışırsa eski test sürümünü kaldırmak uygulama tercihlerini sıfırlar.
+Download **Damn-Censor-It-debug** from a successful [GitHub Actions run](https://github.com/modeldinliyorum/damn-censor-it/actions/workflows/android.yml). Extract the APK and install it. CI builds are signed with temporary debug keys. A signature mismatch requires uninstalling the earlier build, which clears settings. Exported images stay in the gallery.
 
-## Kullanım
+## Photo
 
-- **Fotoğraf** sekmesinde seçilen bölgeler otomatik aranır. Seçim yoksa elle çizimle başlarsın. Bir bölgenin sağındaki stile dokunarak BETA, LOSER, SHHH veya bulanıklık seç. Maske ekle, taşı, köşelerinden boyutlandır veya sil. **Kopya kaydet** görüntüyü düzleştirip Pictures/CENSOR IT klasörüne PNG olarak kaydeder. Büyük görseller bellek sınırına göre küçültülebilir.
-- **Canlı** sekmesinde en az bir bölge seç. Erişilebilirlik açıklamasını oku ve hizmeti etkinleştir. Her oturumda Android ekran paylaşımı onayı ister. Bildirimden veya uygulamadan duraklatabilir ve durdurabilirsin. Ayarları değiştirdiğinde duraklatıp devam et. Ekran kapandığında oturum sonlanır.
-- **Ayarlar** sekmesinde stil, bulanıklık, kenar payı ve tespit eşiğini düzenle.
+Select the regions to hide. Tap the style beside each region to choose BETA, LOSER, SHHH or Blur. Choose a photo. Detection runs automatically and shows the masked result. Review it before using **Save copy**. With no matches, try **Retry scan**. **Edit masks** allows optional corrections. Copies are flattened PNGs in Pictures/CENSOR IT. Very large photos may be downscaled.
 
-| Seçenek | Yeni görüntü geldiğinde |
-| --- | --- |
-| A · Akıcı (varsayılan) | Analiz sonrası seçilen alanlara maske çizilir. |
-| B · Korumacı | Ekran değişimi algılanınca analiz sırasında geçici bulanıklık uygulanır. |
-| C · Hibrit | Kaydırma veya büyük sahne değişimi algılanınca geçici bulanıklık uygulanır. |
+Nothing is selected initially. Options are Face, Head, Torso, Arms, Legs, Feet, Female waist, Female chest, Female hips and Thighs. The last three female-specific labels identify anatomical targets, not a gender filter. The pose model locates those areas on any visible person. Head includes Face and Legs include Thighs.
 
-## Sınırlar ve gizlilik
+## Live
 
-Görüntü analizi telefonda yapılır. Uygulama internet izni istemez. Erişilebilirlik hizmeti maske çizer ve kaydırma/pencere olaylarını dinler. Erişilebilirlik ağacını okumaz veya dokunma eylemi gerçekleştirmez. Canlı modda ekran kaydı diske yazılmaz. Duraklatma ekran paylaşımı oturumunu açık bırakır. Tamamen kapatmak için **Durdur** seç.
+Choose regions and tap **Start live masking**. The accessibility service draws non-interactive overlays and observes scrolling and window changes. It cannot read the accessibility view tree or perform gestures. Approve Android screen sharing for each session. Use the notification or the app to pause, resume and stop. Pause and resume after changing settings. Pausing retains the session. Stop releases it.
 
-Canlı maske sadece ekrandaki bir katmandır. Başka uygulamaların kaydettiği dosyaların sansürleneceğini varsayma. İlk kareler görünebilir. Güvenli pencereler ve DRM içeriği desteklenmez. Hareket, kısmi görüş ve ekranın maskeyi tekrar yakalaması geçici kayıplara yol açabilir. Özel fotoğraflarda dışa aktarmadan önce sonucu incele. Bulanıklık ayrıntıları tamamen gizlemeyebilir.
+- **A · Smooth** (default) tracks individual regions without a transition cover.
+- **B · Protective** temporarily blurs the screen while analyzing changes.
+- **C · Hybrid** uses temporary blur during scrolling and large scene changes.
 
-11 seçim yüz, baş, gövde, kollar, bacaklar, ayaklar, kadın bel, kadın göğüs, erkek göğüs, kalça ve üst bacaklardır. **Model cinsiyet belirlemez.** Bel ve göğüs alanları görünen tüm kişilerde anatomik konuma göre yaklaşık hesaplanır. İki göğüs seçeneği açıksa birinci stil uygulanır. Baş yüzü, bacaklar üst bacakları kapsar. Poz sayısı fotoğrafta 8, canlıda 4 ile sınırlıdır.
+The tracker matches a ring of pixels outside each mask between frames and tolerates short detection gaps. Android may capture the overlay itself. Occluded targets, abrupt motion and uniform backgrounds can still cause drift, stale masks or temporary exposure. No zero-exposure guarantee. Secure windows cannot be analyzed. Screen frames are processed in memory only. An overlay does not change the underlying content or recordings made by other apps.
 
-## Geliştirme
+## Build and verification
 
-Derleme, birim testleri, lint ve cihaz testleri [GitHub Actions yapılandırmasında](.github/workflows/android.yml) tanımlıdır. JDK 17, Gradle 8.11.1, Android SDK 35. Modeller derleme sırasında indirilip [SHA-256](models.sha256) ile kontrol edilir. Uygulama içinden model indirmesi yapılmaz.
+[GitHub Actions](.github/workflows/android.yml) uses JDK 17, Gradle 8.11.1 and Android SDK 35. Model downloads are [SHA-256 checked](models.sha256) before packaging. Android 12 emulator tests use a [MediaPipe portrait fixture](https://storage.googleapis.com/mediapipe-assets/portrait.jpg) downloaded into the test APK only. Real MIUI 14 latency and tracking should be checked on the Redmi Note 12 Pro Speed Edition.
 
-Fiziksel cihaz hedefi Redmi Note 12 Pro Speed Edition, Snapdragon 778G, Android 12, MIUI 14. Emülatör testleri gerçek telefondaki gecikmeyi doğrulamaz. Fotoğrafı yatay/dikey düzenleme, hızlı kaydırma, çoklu kişi, bildirim denetimleri, döndürme ve kilitlemeyi ayrı ayrı sınayın. Her modda ilk görünümden maskeye geçen süreyi, kaçırılan bölgeleri, aşırı kaplamayı ve 15 dakika sonraki sıcaklığı kaydedin.
+## License
 
-## Lisanslar ve kaynaklar
+Application source code is [GPL-3.0-only](LICENSE). Original neon artwork supplied by the project owner. Third-party assets and models remain subject to their respective terms.
 
-Uygulama kaynak kodu [GPL-3.0-only](LICENSE). Görseller proje sahibi tarafından sağlandı. Üçüncü taraf bileşen ve model lisansları kendi koşullarına tabidir.
-
-- [MediaPipe](https://github.com/google-ai-edge/mediapipe) Tasks Vision 0.10.29, [Apache 2.0](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE).
-- [BlazeFace short range](https://ai.google.dev/edge/mediapipe/solutions/vision/face_detector) ve [Pose Landmarker Lite](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) modelleri Google MediaPipe model deposundan alınır.
+- [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) 0.10.29, [Apache 2.0](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE).
+- [BlazeFace short range](https://ai.google.dev/edge/mediapipe/solutions/vision/face_detector) and [Pose Landmarker Lite](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker).

@@ -32,10 +32,14 @@ public class DeviceTest {
             });
         }
         File test = new File(ctx.getCacheDir(),"test.png");
-        Bitmap sample=Bitmap.createBitmap(240,320,Bitmap.Config.ARGB_8888);
-        sample.eraseColor(Color.CYAN);
-        try(OutputStream out=new FileOutputStream(test)) {
-            assertTrue(sample.compress(Bitmap.CompressFormat.PNG,100,out));
+        Settings settings=new Settings(ctx);
+        settings.enabled[0]=true;
+        settings.save();
+        try(InputStream in=InstrumentationRegistry.getInstrumentation().getContext()
+                .getAssets().open("portrait.jpg"); OutputStream out=new FileOutputStream(test)){
+            byte[] buffer=new byte[8192];
+            int count;
+            while((count=in.read(buffer))!=-1) out.write(buffer,0,count);
         }
         Intent intent = new Intent(ctx,EditorActivity.class).setData(Uri.fromFile(test))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -43,15 +47,15 @@ public class DeviceTest {
         StrictMode.setVmPolicy(new StrictMode.VmPolicy.Builder().build());
         try(ActivityScenario<EditorActivity> edit=ActivityScenario.launch(intent)) {
             boolean[] loaded={false};
-            for(int i=0;i<60 && !loaded[0];i++){
+            for(int i=0;i<250 && !loaded[0];i++){
                 Thread.sleep(100);
                 edit.onActivity(a->loaded[0]=ready(a.getWindow().getDecorView()));
             }
-            assertTrue("The editor did not enable drawing",loaded[0]);
+            assertTrue("The editor did not enable saving automatically",loaded[0]);
         } finally { StrictMode.setVmPolicy(old); test.delete(); }
     }
     private boolean ready(View v) {
-        if(v instanceof TextView && ((TextView)v).getText().toString().contains("Çiz") && v.isEnabled()) return true;
+        if(v instanceof TextView && ((TextView)v).getText().toString().equals("Save copy") && v.isEnabled()) return true;
         if(v instanceof ViewGroup){
             ViewGroup group=(ViewGroup)v;
             for(int i=0;i<group.getChildCount();i++)if(ready(group.getChildAt(i))) return true;
@@ -59,6 +63,40 @@ public class DeviceTest {
         return false;
     }
 
+    @Test public void projectedMasksDoNotBlinkOnTheirOwnFeedback() throws Exception {
+        Settings s=new Settings(ctx);
+        java.util.Arrays.fill(s.enabled,false);
+        s.enabled[0]=true;
+        Bitmap portrait;
+        try(InputStream in=InstrumentationRegistry.getInstrumentation().getContext()
+                .getAssets().open("portrait.jpg")){
+            portrait=BitmapFactory.decodeStream(in);
+        }
+        int w=420,h=Math.round(w*portrait.getHeight()/(float)portrait.getWidth());
+        Bitmap screen=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        Canvas c=new Canvas(screen);
+        Rect area=new Rect(0,0,w,h);
+        for(int style=0;style<4;style++){
+            s.styles[0]=style;
+            try(Detector detector=new Detector(ctx,s,false)){
+                LiveFrames frames=new LiveFrames(ctx,s,detector,w,h);
+                Bitmap[] top={null};
+                for(int i=0;i<16;i++){
+                    c.drawBitmap(portrait,null,area,null);
+                    if(top[0]!=null) c.drawBitmap(top[0],0,0,null);
+                    frames.acceptFrame(screen,b->top[0]=b);
+                    assertNotNull("Missing overlay, style "+style+" frame "+i,top[0]);
+                }
+                screen.eraseColor(Color.BLACK);
+                frames.acceptFrame(screen,b->top[0]=b);
+                if(top[0]!=null) {
+                    Thread.sleep(800);
+                    frames.acceptFrame(screen,b->top[0]=b);
+                }
+                assertNull("Mask stayed after scene change",top[0]);
+            }
+        }
+    }
     @Test public void runBothBundledModelsOffline() {
         Settings s = new Settings(ctx);
         java.util.Arrays.fill(s.enabled,true);
