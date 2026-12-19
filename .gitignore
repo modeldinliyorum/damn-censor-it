@@ -1,0 +1,16 @@
+.gradle/
+**/build/
+.idea/
+*.iml
+local.properties
+*.jks
+*.keystore
+*.zip
+*.apk
+*.aab
+.env
+app/src/main/assets/*.task
+app/src/main/assets/*.tflite
+/betagreen.png
+/loserred.png
+/shhhblue.png

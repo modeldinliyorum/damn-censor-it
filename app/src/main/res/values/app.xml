@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Damn, CENSOR IT!</string>
+    <string name="accessibility_description">Canlı sansür sırasında seçtiğiniz alanların üstüne maske çizer. Kaydırma ve pencere değişimlerini algılar. Sizin yerinize işlem yapmaz. Görüntüler cihazda işlenir.</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#D7FF52</item>
+        <item name="android:windowBackground">#111315</item>
+        <item name="android:statusBarColor">#111315</item>
+        <item name="android:navigationBarColor">#111315</item>
+    </style>
+</resources>
